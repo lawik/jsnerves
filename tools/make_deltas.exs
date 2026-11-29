@@ -1,7 +1,9 @@
 # Make the firmware updates the page offers: fwup delta files between firmware
 # versions, with fwup_delta, and updates/index.json that lists them.
 #
-#   elixir tools/make_deltas.exs <base.fw> <other.fw> [more.fw ...]
+#   elixir tools/make_deltas.exs [--out <dir>] <base.fw> <other.fw> [more.fw ...]
+#
+# They go into ../updates, or into the directory --out names.
 #
 # The first firmware is the one in the disk image (the base). A delta is made
 # from every firmware to every other one, so that any of them can be reached
@@ -22,10 +24,15 @@ defmodule Deltas do
   end
 end
 
-firmwares = System.argv()
-if length(firmwares) < 2, do: raise("usage: make_deltas.exs <base.fw> <other.fw> [more.fw ...]")
+{out, firmwares} =
+  case System.argv() do
+    ["--out", dir | rest] -> {Path.expand(dir), rest}
+    rest -> {Path.expand("../updates", __DIR__), rest}
+  end
 
-out = Path.expand("../updates", __DIR__)
+if length(firmwares) < 2,
+  do: raise("usage: make_deltas.exs [--out <dir>] <base.fw> <other.fw> [more.fw ...]")
+
 File.rm_rf!(out)
 File.mkdir_p!(out)
 versions = Enum.map(firmwares, &{Deltas.version(&1), &1})

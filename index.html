@@ -1,27 +1,86 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JSNerves</title>
-  <link href="style.css" type="text/css" rel="stylesheet"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nerves on unkernel</title>
+<!--
+  A plain page for the unkernel machine: the terminal, a status line and the
+  board's LEDs and buttons. For trying a build; a site embeds nerves-vm.js and
+  board.js in a page of its own.
+
+  ?fresh     drop what an earlier visit wrote to the disk (and so start from
+             the snapshot)
+  ?boot      boot even where there is a snapshot
+-->
+<style>
+  html, body { margin: 0; background: #171411; color: #e8e3d8; font-family: system-ui, sans-serif; }
+  #bar { display: flex; gap: 12px; align-items: center; padding: 8px 12px; font-size: 13px; flex-wrap: wrap; }
+  #status { flex: 1; min-width: 12em; }
+  .led { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #3a352f; color: #8a8478; }
+  .led.on { background: #d9ff3a; color: #171411; }
+  button { font: inherit; }
+  .term { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; color: #e8e3d8; background: #171411; }
+  .term_content { white-space: pre; }
+  .term_content > div { height: 1.2em; }
+  .term_cursor { color: #171411; background: #d9ff3a; }
+  .term_block { display: inline-block; width: 1ch; height: 1.2em; vertical-align: top; overflow: hidden; -webkit-text-fill-color: transparent; }
+  .term_scrollbar { float: right; position: relative; width: 8px; height: 100%; }
+  .term_track { position: relative; height: 100%; }
+  .term_thumb { position: absolute; left: 1px; width: 6px; border-radius: 3px; background: #3a352f; cursor: pointer; }
+  .term_end { display: none; }
+  .noSelect { user-select: none; -webkit-user-select: none; }
+</style>
 </head>
 <body>
-<div id="term_wrap">
-  <div id="term_container">
-  </div>
-  <textarea id="term_input" aria-label="Terminal input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="1"></textarea>
-  <div id="board" class="board" hidden></div>
-  <div id="image_progress" class="loader" aria-label="Disk image download">
-    <div class="loader_track"><div class="loader_bar"></div></div>
-    <div class="loader_label">loading the emulator</div>
-  </div>
-  <div id="boot_stage" class="status"></div>
-  <div id="disk_status" class="status"></div>
+<div id="bar">
+  <span id="status">Loading…</span>
+  <span class="led" data-led="power">PWR</span>
+  <span class="led" data-led="ready">RDY</span>
+  <span class="led" data-led="slotA">A</span>
+  <span class="led" data-led="slotB">B</span>
+  <button data-button="BUTTON_1">1</button>
+  <button data-button="BUTTON_2">2</button>
+  <button data-button="BUTTON_3">3</button>
 </div>
-<script type="text/javascript" src="term.js"></script>
-<script type="text/javascript" src="nerves-vm.js"></script>
-<script type="text/javascript" src="board.js"></script>
-<script type="text/javascript" src="page.js"></script>
+<div id="term"></div>
+<script src="term.js"></script>
+<script src="nerves-vm.js"></script>
+<script src="board.js"></script>
+<script>
+"use strict";
+(function() {
+  var params = new URLSearchParams(location.search);
+  var status = document.getElementById("status");
+  var vm = window.nervesVM = new NervesVM({ cols: 80, rows: 30, resetDisk: params.has("fresh"), snapshot: !params.has("boot") });
+  var board = window.nervesBoard = NervesBoard.attach(vm);
+  var term = new Term(80, 30, function(str) { vm.write(str); }, 5000);
+  term.open(document.getElementById("term"));
+  vm.addEventListener("console", function(e) { term.write(e.detail.data); });
+  vm.addEventListener("download", function(e) {
+    var p = e.detail;
+    status.textContent = "Downloading " + (p.loaded / 1048576).toFixed(1) + " of " + (p.total / 1048576).toFixed(1) + " MB";
+  });
+  vm.addEventListener("stage", function(e) {
+    var s = e.detail;
+    if (s.stage === "downloading") return;
+    status.textContent = s.stage === "ready"
+      ? (s.restored ? "Restored from a snapshot" : "Booted in " + (s.sinceBoot / 1000).toFixed(1) + " s") + ", slot " + (s.slot || "?").toUpperCase()
+      : s.label;
+  });
+  vm.addEventListener("error", function(e) { status.textContent = "Error: " + e.detail.message; });
+  function led(name, on) { document.querySelector('[data-led="' + name + '"]').classList.toggle("on", !!on); }
+  board.addEventListener("led", function(e) { led(e.detail.led, e.detail.on); });
+  document.querySelectorAll("[data-button]").forEach(function(b) {
+    var name = b.dataset.button;
+    b.addEventListener("pointerdown", function() { board.button(name, true); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function(t) {
+      b.addEventListener(t, function() { board.button(name, false); });
+    });
+  });
+  if (!NervesVM.supported()) { status.textContent = "This browser has no WebAssembly JSPI, which unkernel needs."; return; }
+  vm.start().catch(function(e) { console.error(e); });
+})();
+</script>
 </body>
 </html>
