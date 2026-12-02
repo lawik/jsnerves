@@ -61,7 +61,8 @@ scripts need revalidation.
 The kernel is in the disk image (a slot per firmware slot), so a firmware
 update also updates the kernel. There is no boot loader in the machine: the
 page (`nerves-loader.mjs`) reads the Nerves KV, picks the slot, counts boots
-of unvalidated firmware and goes back after three.
+of unvalidated firmware and goes back to the other slot when it has had
+its one (see Firmware updates).
 
 ## JavaScript API
 
@@ -90,6 +91,8 @@ Events are CustomEvents with the payload in `event.detail`:
 | `snapshot` | `{phase, message}` | `start`, `restored`, or `skipped` / `error` (then it boots) |
 | `disk` | `{status}` | `on`: what the machine writes is kept in IndexedDB |
 | `reset` | `{}` | the guest rebooted; the next kernel starts in the same page |
+| `trial` | `{slot}` | the boot loader starts a slot whose firmware is new and not validated yet |
+| `revert` | `{from, to}` | the boot loader went back to slot `to`: the firmware in `from` was not validated |
 | `poweroff` | `{status}` | the guest powered off |
 | `power` | `{on}` | |
 | `gpio` | `{line, name, label, direction, value, input, on}` | a GPIO line changed |
@@ -172,9 +175,25 @@ with fwup_delta (about 20 KB between two versions of the demo) and
 `updates/index.json`, which lists them. A page fetches one, hands it to the
 machine with `board.sendUpdate(bytes)` and has the firmware apply it
 (`WebDemoNerves.Update.install()`): fwup writes the slot that is not
-running and the machine reboots into it. The new firmware is validated by
-Nerves.Runtime's startup guard about 10 s after it has started;
-`WebDemoNerves.Update.revert()` goes back.
+running and the machine reboots into it. `WebDemoNerves.Update.revert()`
+goes back.
+
+New firmware runs on trial, and firmware that does not come up is reverted
+without anyone asking:
+
+* fwup leaves `upgrade_available=1` in the Nerves KV. The boot loader boots
+  such a slot `bootlimit` times (an option of `NervesVM`, 1) and says so:
+  a line on the console and a `trial` event.
+* The firmware validates itself once all its applications have started
+  (`WebDemoNerves.Validator`), which clears `upgrade_available`. Until then
+  `board.firmware.valid` is false and `board.firmware.revertIn` counts
+  down the seconds it has left.
+* Firmware that is not validated after 20 s reboots. The boot loader finds
+  a slot that had its boot and is still not validated, and starts the other
+  one: a line on the console and a `revert` event, `{from, to}`.
+
+The demo firmware has a version that is broken on purpose to show this
+(`v1.4.2-broken`, which never finishes starting).
 
 ## Not done
 
